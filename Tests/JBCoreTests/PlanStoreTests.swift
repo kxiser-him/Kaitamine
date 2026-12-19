@@ -180,3 +180,149 @@ extension PlanStoreTests {
         }
     }
 }
+
+extension PlanStoreTests {
+    func testTwoStoresShareOnlyCompleteSnapshots() async throws {
+        let url = try file()
+        let stores = [PlanStore(file: url), PlanStore(file: url)]
+        let version = firmware
+        let plans = try ["app", "other"].map { try PackagePlan(requesting: [$0], index: index(), firmware: version) }
+        try await stores[0].save(plans[0])
+        try await withThrowingTaskGroup(of: [String].self) { group in
+            for operation in 0..<80 {
+                group.addTask {
+                    let store = stores[operation % stores.count]
+                    if operation % 4 < 2 {
+                        try await store.save(plans[operation % plans.count])
+                    }
+                    let current = try await store.restore(firmware: version)
+                    return current?.ordered.map(\.identifier) ?? []
+                }
+            }
+            for try await observed in group {
+                XCTAssertTrue(observed == ["dep", "app"] || observed == ["other"], "Observed incomplete plan")
+            }
+        }
+    }
+
+    func testDeniedWriteKeepsPreviousPlan() async throws {
+        let url = try file()
+        let folder = url.deletingLastPathComponent()
+        let store = PlanStore(file: url)
+        let original = try PackagePlan(requesting: ["app"], index: index(), firmware: firmware)
+        try await store.save(original)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        addTeardownBlock {
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        }
+        guard !FileManager.default.isWritableFile(atPath: folder.path) else {
+            throw XCTSkip("This test host can write despite a read-only directory mode")
+        }
+        do {
+            try await store.save(PackagePlan(requesting: ["other"], index: index()))
+            XCTFail("Saving in a read-only directory should fail")
+        } catch let error as PlanStoreError {
+            XCTAssertEqual(error, .permissionDenied)
+        }
+        let recovered = try await PlanStore(file: url).restore(firmware: firmware)
+        XCTAssertEqual(recovered?.ordered, original.ordered)
+    }
+
+    func testStoreRejectsSymbolicLinkForEveryOperation() async throws {
+        let url = try file()
+        let link = url.appendingPathExtension("alias")
+        let original = try PackagePlan(requesting: ["dep"], index: index())
+        try await PlanStore(file: url).save(original)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        let store = PlanStore(file: link)
+        do {
+            try await store.save(original)
+            XCTFail("Cannot replace a symlink")
+        } catch RepositoryError.invalidFile {}
+        do {
+            _ = try await store.restore(firmware: firmware)
+            XCTFail("Cannot follow a symlink")
+        } catch RepositoryError.invalidFile {}
+        do {
+            try await store.clear()
+            XCTFail("Cannot remove a symlink")
+        } catch RepositoryError.invalidFile {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: link.path))
+        let recovered = try await PlanStore(file: url).restore(firmware: firmware)
+        XCTAssertEqual(recovered?.ordered, original.ordered)
+    }
+
+    func testCorruptSelectionIsRejectedWithoutOverwritingSnapshot() async throws {
+        let url = try file()
+        let store = PlanStore(file: url)
+        try await store.save(PackagePlan(requesting: ["app"], index: index(), firmware: firmware))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        for selection in [[], ["app", "app"], ["dep"]] {
+            json["requested"] = selection
+            let data = try JSONSerialization.data(withJSONObject: json)
+            try data.write(to: url)
+            do {
+                _ = try await store.restore(firmware: firmware)
+                XCTFail("A mismatched selection must not be restored")
+            } catch PlanStoreError.invalidSnapshot {}
+            XCTAssertEqual(try Data(contentsOf: url), data)
+        }
+    }
+}
+
+#if os(Linux)
+import Glibc
+
+private extension PlanStore {
+    // Dispatch workers can mask SIGXFSZ. Unblock it only on the child thread
+    // that performs the synchronous save, with no suspension between the two.
+    func interruptWriteInChild(_ plan: PackagePlan) throws {
+        var signals = sigset_t()
+        sigemptyset(&signals)
+        sigaddset(&signals, SIGXFSZ)
+        signal(SIGXFSZ) { _ in _exit(73) }
+        var limit = rlimit(rlim_cur: 1024, rlim_max: 1024)
+        guard pthread_sigmask(SIG_UNBLOCK, &signals, nil) == 0,
+              setrlimit(__rlimit_resource_t(RLIMIT_FSIZE.rawValue), &limit) == 0 else {
+            return XCTFail("Cannot set child file limit")
+        }
+        try save(plan)
+    }
+}
+
+extension PlanStoreTests {
+    /// A file size limit kills only a child XCTest runner during the replacement
+    /// write. The parent reopens the file through a new store after child exit.
+    func testProcessExitDuringAtomicWrite() async throws {
+        let key = "KAI_INTERRUPTED_WRITE_TEST"
+        if let directory = ProcessInfo.processInfo.environment[key],
+           UUID(uuidString: directory) != nil, CommandLine.arguments.count == 2,
+           CommandLine.arguments[1] == "JBCoreTests.PlanStoreTests/testProcessExitDuringAtomicWrite" {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(directory).appendingPathComponent("plan.json")
+            let large = PackageManifest(identifier: "large", name: "Large", version: "1",
+                                        description: String(repeating: "x", count: 4096))
+            let source = try RepositoryIndex(sourceURL: XCTUnwrap(URL(string: "https://example.org")),
+                                             label: "Replacement", packages: [large])
+            let replacement = try PackagePlan(requesting: ["large"], index: source)
+            try await PlanStore(file: url).interruptWriteInChild(replacement)
+            return XCTFail("Expected a write interruption")
+        }
+
+        let url = try file()
+        let original = try PackagePlan(requesting: ["app"], index: index(), firmware: firmware)
+        try await PlanStore(file: url).save(original)
+        let committed = try Data(contentsOf: url)
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        child.arguments = ["JBCoreTests.PlanStoreTests/testProcessExitDuringAtomicWrite"]
+        child.environment = ProcessInfo.processInfo.environment.merging([key: url.deletingLastPathComponent().lastPathComponent]) { _, new in new }
+        child.standardOutput = FileHandle.nullDevice
+        try child.run()
+        child.waitUntilExit()
+        XCTAssertEqual(child.terminationStatus, 73)
+        XCTAssertEqual(try Data(contentsOf: url), committed)
+        let recovered = try await PlanStore(file: url).restore(firmware: firmware)
+        XCTAssertEqual(recovered?.ordered, original.ordered)
+    }
+}
+#endif
