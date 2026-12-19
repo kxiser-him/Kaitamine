@@ -154,3 +154,68 @@ extension PlanningTests {
         }
     }
 }
+
+extension PlanningTests {
+    func testImportCannotSilentlyDropMisspelledFields() throws {
+        let original = try JSONEncoder().encode(index([package("reader")]))
+        for field in ["minimumIos", "requirement", "sha265"] {
+            var raw = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+            var items = try XCTUnwrap(raw["packages"] as? [[String: Any]])
+            items[0][field] = "incorrect"
+            raw["packages"] = items
+            let data = try JSONSerialization.data(withJSONObject: raw)
+            XCTAssertThrowsError(try LocalRepository(data: data).load()) {
+                XCTAssertEqual($0 as? RepositoryError, .unknownField)
+            }
+        }
+    }
+
+    func testCorruptedIndexBytesAndWrongFieldTypes() throws {
+        let encoded = try JSONEncoder().encode(index([package("x")]))
+        let broken = Data(#"{"sourceURL":"https://example.org","label":"Local","packages":"x"}"#.utf8)
+        for data in [encoded.dropLast(), encoded + Data([0xff]), broken] {
+            XCTAssertThrowsError(try LocalRepository(data: data).load()) {
+                XCTAssertEqual($0 as? RepositoryError, .malformedJSON)
+            }
+        }
+    }
+
+    func testPackageAndLinkLimitsAtBoundaries() throws {
+        let full = (0..<2048).map { package("p\($0)") }
+        let encoder = JSONEncoder()
+        let accepted = try LocalRepository(data: encoder.encode(index(full))).load()
+        XCTAssertEqual(accepted.packages.count, 2048)
+        let over = try encoder.encode(index(full + [package("extra")]))
+        XCTAssertLessThan(over.count, LocalRepository.byteLimit)
+        XCTAssertThrowsError(try LocalRepository(data: over).load()) {
+            XCTAssertEqual($0 as? RepositoryError, .tooLarge)
+        }
+        let ids = full.prefix(256).map(\.identifier)
+        XCTAssertNoThrow(try index([package("root", depends: ids)]).validated())
+        XCTAssertThrowsError(try index([package("root", depends: ids, conflicts: ["other"])]).validated()) {
+            XCTAssertEqual($0 as? RepositoryError, .tooLarge)
+        }
+    }
+
+    func testRejectsSpoofedDescriptionsButAllowsLineBreaks() {
+        func item(_ text: String) -> PackageManifest {
+            PackageManifest(identifier: "p", name: "P", version: "1", description: text)
+        }
+        XCTAssertNoThrow(try index([item("First\nSecond\tcolumn")]).validated())
+        for text in ["a\u{0000}b", "name\u{202E}txt"] {
+            XCTAssertThrowsError(try index([item(text)]).validated()) {
+                XCTAssertEqual($0 as? RepositoryError, .invalidManifest("p"))
+            }
+        }
+    }
+
+    func testInvalidMinimumAndInvalidPort() throws {
+        let item = PackageManifest(identifier: "p", name: "P", version: "1", minimumIOS: "0.1")
+        XCTAssertThrowsError(try index([item]).validated()) {
+            XCTAssertEqual($0 as? RepositoryError, .invalidVersion("p"))
+        }
+        XCTAssertThrowsError(try index([], source: "https://example.org:0").validated()) {
+            XCTAssertEqual($0 as? RepositoryError, .invalidSource)
+        }
+    }
+}

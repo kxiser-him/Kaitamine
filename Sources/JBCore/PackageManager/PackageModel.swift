@@ -5,6 +5,11 @@ import Foundation
 /// openly documented format; nothing here is upstream source, it's an
 /// original implementation of the public format spec.
 public struct PackageManifest: Codable, Equatable, Sendable {
+    fileprivate enum CodingKeys: String, CodingKey {
+        case identifier, name, version, architecture, maintainer, depends, conflicts
+        case requirements, minimumIOS, description, downloadSize, installedSize, sha256
+    }
+
     public let identifier: String       // e.g. "com.example.tweak"
     public let name: String
     public let version: String
@@ -55,6 +60,9 @@ public struct PackageManifest: Codable, Equatable, Sendable {
 /// advertises. Parsing/serialization only — no network fetch logic is
 /// wired to a live URL in this scaffold.
 public struct RepositoryIndex: Codable, Equatable, Sendable {
+    static let packageLimit = 2048
+    private enum CodingKeys: String, CodingKey { case sourceURL, label, packages }
+
     public let sourceURL: URL
     public let label: String
     public var packages: [PackageManifest]
@@ -63,6 +71,40 @@ public struct RepositoryIndex: Codable, Equatable, Sendable {
         self.sourceURL = sourceURL
         self.label = label
         self.packages = packages
+    }
+}
+
+// Synthesized Codable would silently discard misspelled constraints such as
+// "minimumIos". Apply the same strict profile to imported and restored indexes.
+extension RepositoryIndex {
+    private struct Field: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { return nil }
+    }
+
+    private static func checkFields<Key: CodingKey>(_ decoder: Decoder, _ type: Key.Type) throws {
+        let names = try decoder.container(keyedBy: Field.self).allKeys
+        guard names.allSatisfy({ Key(stringValue: $0.stringValue) != nil }) else {
+            throw RepositoryError.unknownField
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        try Self.checkFields(decoder, CodingKeys.self)
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        sourceURL = try fields.decode(URL.self, forKey: .sourceURL)
+        label = try fields.decode(String.self, forKey: .label)
+        var entries = try fields.nestedUnkeyedContainer(forKey: .packages)
+        packages = []
+        while !entries.isAtEnd {
+            try Task.checkCancellation()
+            guard packages.count < Self.packageLimit else { throw RepositoryError.tooLarge }
+            let entry = try entries.superDecoder()
+            try Self.checkFields(entry, PackageManifest.CodingKeys.self)
+            packages.append(try PackageManifest(from: entry))
+        }
     }
 }
 

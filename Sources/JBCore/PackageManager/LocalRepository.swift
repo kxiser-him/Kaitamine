@@ -13,6 +13,7 @@ public enum RepositoryError: Error, Equatable, LocalizedError {
     case invalidVersion(String)
     case invalidRequirement(String)
     case invalidFile
+    case unknownField
 
     public var errorDescription: String? {
         switch self {
@@ -25,6 +26,7 @@ public enum RepositoryError: Error, Equatable, LocalizedError {
         case .malformedJSON: return "Expected a JSON index with sourceURL, label and packages. Each package needs identifier, name, version, architecture, depends and conflicts."
         case .invalidVersion(let id): return "Invalid version for \(id). Use one to three decimal components and at least two for minimumIOS."
         case .invalidRequirement(let id): return "Check \(id)’s dependency rules. Use a declared dependency and a comparison such as >=1.2."
+        case .unknownField: return "Unexpected index or package field. Check field names and capitalization against ExampleIndex.json."
         case .invalidFile: return "Choose a regular local file."
         }
     }
@@ -56,6 +58,7 @@ public struct LocalRepository: PackageRepository, Sendable {
     }
 
     public func load() throws -> RepositoryIndex {
+        try Task.checkCancellation()
         guard data.count <= Self.byteLimit else { throw RepositoryError.tooLarge }
         do {
             return try JSONDecoder().decode(RepositoryIndex.self, from: data).validated()
@@ -68,10 +71,12 @@ public struct LocalRepository: PackageRepository, Sendable {
 extension RepositoryIndex {
     /// Called at both import and planning boundaries, including alternate repositories.
     func validated() throws -> Self {
-        guard packages.count <= 2048 else { throw RepositoryError.tooLarge }
+        guard packages.count <= Self.packageLimit else { throw RepositoryError.tooLarge }
         guard sourceURL.scheme?.lowercased() == "https",
               sourceURL.absoluteString.utf8.count <= 2048,
               let host = sourceURL.host, !host.isEmpty, host.utf8.count <= 253,
+              host.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
+              sourceURL.port.map({ (1...65535).contains($0) }) ?? true,
               sourceURL.query == nil, sourceURL.fragment == nil,
               sourceURL.user == nil, sourceURL.password == nil,
               Self.validLabel(label) else { throw RepositoryError.invalidSource }
@@ -90,12 +95,12 @@ extension RepositoryIndex {
                   item.depends.allSatisfy(Self.validID), item.conflicts.allSatisfy(Self.validID),
                   !item.conflicts.contains(id), Self.validLabel(item.name), Self.validID(item.architecture),
                   item.maintainer.map(Self.validLabel) ?? true,
-                  (item.description?.utf8.count ?? 0) <= 4096,
+                  item.description.map(Self.validDescription) ?? true,
                   (item.downloadSize ?? 0) >= 0, (item.installedSize ?? 0) >= 0,
                   item.sha256.map({ $0.utf8.count == 64 && $0.allSatisfy { $0.isASCII && $0.isHexDigit } }) ?? true
             else { throw RepositoryError.invalidManifest(id) }
             guard PackageVersion(item.version) != nil,
-                  item.minimumIOS.map({ $0.utf8.count <= 32 && FirmwareVersion(versionString: $0) != nil }) ?? true
+                  item.minimumIOS.map({ $0.utf8.count <= 32 && (FirmwareVersion(versionString: $0)?.major ?? 0) > 0 }) ?? true
             else { throw RepositoryError.invalidVersion(id) }
             for (key, value) in item.requirements ?? [:] {
                 guard dependencies.contains(key), VersionRequirement(value) != nil
@@ -103,6 +108,11 @@ extension RepositoryIndex {
             }
         }
         return self
+    }
+
+    private static func validDescription(_ text: String) -> Bool {
+        let disallowed = CharacterSet.controlCharacters.subtracting(CharacterSet(charactersIn: "\n\t\r"))
+        return text.utf8.count <= 4096 && text.rangeOfCharacter(from: disallowed) == nil
     }
 
     private static func validLabel(_ text: String) -> Bool {
