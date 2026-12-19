@@ -1,0 +1,20 @@
+# SwiftPM and XcodeGen outputs
+.build/
+.swiftpm/
+JBApp.xcodeproj/
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+
+# Local validation, packaging and signing outputs
+/artifacts/
+*.xcresult/
+*.xcarchive/
+*.dSYM/
+*.ipa
+*.p12
+*.mobileprovision
+*.log
+.DS_Store
+__pycache__/

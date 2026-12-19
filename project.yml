@@ -17,6 +17,9 @@ targets:
       - path: Sources/JBApp
         excludes:
           - Info.plist
+          - PrivacyInfo.xcprivacy
+      - path: Sources/JBApp/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: JBCore
         product: JBCore
@@ -35,6 +38,9 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: Tests/JBCoreTests
+        excludes: [Fixtures]
+      - path: Tests/JBCoreTests/Fixtures
+        buildPhase: resources
       - path: Tests/JBAppTests
     dependencies:
       - package: JBCore
