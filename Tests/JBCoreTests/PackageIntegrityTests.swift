@@ -1,5 +1,8 @@
 import Foundation
 import XCTest
+#if os(Linux)
+import Glibc
+#endif
 @testable import JBCore
 
 final class PackageIntegrityTests: XCTestCase {
@@ -83,5 +86,109 @@ final class PackageIntegrityTests: XCTestCase {
             try await check.value
             XCTFail("Cancelled verification must throw")
         } catch is CancellationError {}
+    }
+}
+
+extension PackageIntegrityTests {
+    func testRepositoryReadsExactLimitAndRejectsOneExtraByte() throws {
+        let bytes = Data(repeating: 65, count: LocalRepository.byteLimit)
+        let url = try file(bytes)
+        XCTAssertEqual(try LocalRepository.read(file: url, limit: bytes.count), bytes)
+        XCTAssertThrowsError(try LocalRepository.read(file: url, limit: bytes.count - 1)) {
+            XCTAssertEqual($0 as? RepositoryError, .tooLarge)
+        }
+    }
+
+    func testRepositoryRejectsSymlinksAndRemoteFileAuthorities() throws {
+        let url = try file()
+        let link = url.appendingPathExtension("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        let remote = try XCTUnwrap(URL(string: "file://server.invalid/example.json"))
+        for input in [link, remote] {
+            XCTAssertThrowsError(try LocalRepository(file: input)) {
+                XCTAssertEqual($0 as? RepositoryError, .invalidFile)
+            }
+            XCTAssertThrowsError(try PackageIntegrity.verify(file: input, for: manifest(abcDigest))) {
+                XCTAssertEqual($0 as? PackageIntegrityError, .notRegularFile)
+            }
+        }
+    }
+
+    #if os(Linux)
+    func testNamedPipeRejectedWithoutAWriter() throws {
+        let url = try file().appendingPathExtension("fifo")
+        XCTAssertEqual(mkfifo(url.path, 0o600), 0)
+        XCTAssertThrowsError(try LocalRepository(file: url)) {
+            XCTAssertEqual($0 as? RepositoryError, .invalidFile)
+        }
+        XCTAssertThrowsError(try PackageIntegrity.verify(file: url, for: manifest(abcDigest))) {
+            XCTAssertEqual($0 as? PackageIntegrityError, .notRegularFile)
+        }
+    }
+    #endif
+
+    // Mutate during consumption to exercise interrupted reads without timing races.
+    func testLengthChangeDuringReadIsRejected() throws {
+        for length in [0, 200_000] {
+            let url = try file(Data(repeating: 1, count: 150_000))
+            XCTAssertThrowsError(try LocalFileReader.stream(url) { _ in
+                let writer = try FileHandle(forWritingTo: url)
+                try writer.truncate(atOffset: UInt64(length))
+                try writer.close()
+            }) {
+                XCTAssertEqual($0 as? LocalFileReader.Failure, .changed)
+            }
+        }
+    }
+
+    func testSameLengthAtomicReplacementIsRejected() throws {
+        let url = try file()
+        XCTAssertThrowsError(try LocalFileReader.stream(url) { _ in
+            try Data("xyz".utf8).write(to: url, options: .atomic)
+        }) {
+            XCTAssertEqual($0 as? LocalFileReader.Failure, .changed)
+        }
+    }
+
+    func testSameLengthInPlaceChangeIsRejected() throws {
+        let url = try file()
+        XCTAssertThrowsError(try LocalFileReader.stream(url) { _ in
+            let writer = try FileHandle(forWritingTo: url)
+            try writer.write(contentsOf: Data("xyz".utf8))
+            try writer.close()
+            // Force a distinct modification time even with coarse timestamp resolution.
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: url.path)
+        }) {
+            XCTAssertEqual($0 as? LocalFileReader.Failure, .changed)
+        }
+    }
+
+    func testPrecancelledReadRejectsEvenAnEmptyIndex() async throws {
+        let url = try file(Data())
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try LocalRepository(file: url)
+        }
+        do {
+            _ = try await task.value
+            XCTFail("An empty file cannot bypass cancellation")
+        } catch is CancellationError {}
+    }
+
+    func testCancellationStopsDeliveryAfterFirstChunk() async throws {
+        let url = try file(Data(repeating: 1, count: 150_000))
+        let task = Task {
+            var chunks = 0
+            do {
+                try LocalFileReader.stream(url) { _ in
+                    chunks += 1
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+                XCTFail("Cancelled stream reported success")
+            } catch is CancellationError {}
+            return chunks
+        }
+        let count = try await task.value
+        XCTAssertEqual(count, 1)
     }
 }

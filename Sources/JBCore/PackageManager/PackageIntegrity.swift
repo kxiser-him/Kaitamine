@@ -1,9 +1,7 @@
 import Foundation
 #if os(Linux)
-import Glibc
 import CKaiCrypto
 #else
-import Darwin
 import CryptoKit
 #endif
 
@@ -21,9 +19,9 @@ public enum PackageIntegrityError: Error, Equatable, Sendable, LocalizedError {
         switch self {
         case .missingDigest: return "The manifest has no SHA-256 checksum for this package."
         case .malformedDigest: return "The SHA-256 checksum must contain exactly 64 hexadecimal digits."
-        case .notRegularFile: return "Choose a regular local file. Folders and symbolic links are unsupported."
+        case .notRegularFile: return LocalFileReader.Failure.notRegular.errorDescription
         case .unreadable: return "Could not read the selected file. Check access and select it again."
-        case .fileChanged: return "The file size changed during verification. Try again with a stable copy."
+        case .fileChanged: return LocalFileReader.Failure.changed.errorDescription
         case let .sizeMismatch(expected, actual): return "Expected \(expected) bytes, but the file has \(actual) bytes."
         case .digestMismatch: return "The file's SHA-256 checksum differs from the package manifest."
         case .hashingUnavailable: return "The system could not compute the SHA-256 checksum."
@@ -40,33 +38,21 @@ public enum PackageIntegrity {
         guard digest.utf8.count == 64, digest.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
             throw PackageIntegrityError.malformedDigest
         }
-        guard file.isFileURL else { throw PackageIntegrityError.notRegularFile }
-
-        // Check the opened descriptor, avoiding a second path lookup. Never block opening a FIFO.
-        let fd = file.withUnsafeFileSystemRepresentation { path -> Int32 in
-            guard let path else { return -1 }
-            return open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
-        }
-        guard fd >= 0 else {
-            throw errno == ELOOP ? PackageIntegrityError.notRegularFile : PackageIntegrityError.unreadable
-        }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0 else { throw PackageIntegrityError.unreadable }
-        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+        let actual: String
+        do {
+            actual = try checksum(file: file, expectedSize: manifest.downloadSize)
+        } catch LocalFileReader.Failure.notRegular {
             throw PackageIntegrityError.notRegularFile
+        } catch LocalFileReader.Failure.changed {
+            throw PackageIntegrityError.fileChanged
+        } catch is CocoaError {
+            throw PackageIntegrityError.unreadable
         }
-        let size = Int64(info.st_size)
-        if let expected = manifest.downloadSize, Int64(expected) != size {
-            throw PackageIntegrityError.sizeMismatch(expected: expected, actual: size)
-        }
-
-        let actual = try checksum(fd: fd, size: size)
         try Task.checkCancellation()
         guard actual == digest.lowercased() else { throw PackageIntegrityError.digestMismatch }
     }
 
-    private static func checksum(fd: Int32, size: Int64) throws -> String {
+    private static func checksum(file: URL, expectedSize: Int?) throws -> String {
         #if os(Linux)
         guard let context = EVP_MD_CTX_new() else { throw PackageIntegrityError.hashingUnavailable }
         defer { EVP_MD_CTX_free(context) }
@@ -77,25 +63,19 @@ public enum PackageIntegrity {
         var hasher = SHA256()
         #endif
 
-        var remaining = size
-        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-        while true {
-            try Task.checkCancellation()
-            let count = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
-            if count < 0 && errno == EINTR { continue }
-            guard count >= 0 else { throw PackageIntegrityError.unreadable }
-            if count == 0 { break }
-            guard count <= remaining else { throw PackageIntegrityError.fileChanged }
-            remaining -= Int64(count)
+        try LocalFileReader.stream(file, checkSize: { size in
+            if let expectedSize, size != expectedSize {
+                throw PackageIntegrityError.sizeMismatch(expected: expectedSize, actual: size)
+            }
+        }) { chunk in
             #if os(Linux)
-            guard buffer.withUnsafeBytes({ EVP_DigestUpdate(context, $0.baseAddress, count) }) == 1 else {
+            guard EVP_DigestUpdate(context, chunk.baseAddress, chunk.count) == 1 else {
                 throw PackageIntegrityError.hashingUnavailable
             }
             #else
-            buffer.withUnsafeBytes { hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0.prefix(count))) }
+            hasher.update(bufferPointer: chunk)
             #endif
         }
-        guard remaining == 0 else { throw PackageIntegrityError.fileChanged }
 
         #if os(Linux)
         var bytes = [UInt8](repeating: 0, count: 32)

@@ -42,15 +42,15 @@ public struct LocalRepository: PackageRepository, Sendable {
     }
 
     static func read(file: URL, limit: Int) throws -> Data {
-        guard file.isFileURL, try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
-        else { throw RepositoryError.invalidFile }
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { handle.closeFile() }
         var bytes = Data()
-        while let chunk = try handle.read(upToCount: min(65536, limit + 1 - bytes.count)), !chunk.isEmpty {
-            try Task.checkCancellation()
-            bytes.append(chunk)
-            guard bytes.count <= limit else { throw RepositoryError.tooLarge }
+        do {
+            try LocalFileReader.stream(file, checkSize: { size in
+                guard size <= limit else { throw RepositoryError.tooLarge }
+            }) { chunk in
+                bytes.append(contentsOf: chunk)
+            }
+        } catch LocalFileReader.Failure.notRegular {
+            throw RepositoryError.invalidFile
         }
         return bytes
     }
