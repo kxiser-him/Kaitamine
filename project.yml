@@ -29,8 +29,8 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1" # iPhone only; this project targets iPhone 12 Pro Max specifically
         INFOPLIST_FILE: Sources/JBApp/Info.plist
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.2.1"
+        CURRENT_PROJECT_VERSION: "3"
 
   JBAppTests:
     type: bundle.unit-test
