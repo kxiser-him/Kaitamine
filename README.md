@@ -1,4 +1,12 @@
-# KaiSideloading · 0.2.1 development · build 3
+# Kaitamine
+
+Kaitamine is an independent iOS engineering project focused on package inspection, validation, device identification, firmware detection, storage reliability, and diagnostic tooling.
+
+## KaiSideloading · 0.2.1 development · build 3
+
+This branch brings the KaiSideloading Swift project into the Kaitamine repository. The app keeps its original display name. Its research target is the iPhone 12 Pro Max on iOS 27.0–27.3. This range has no verified device support. The deployment floor of iOS 16 is a build setting.
+
+The app reads device and firmware details, validates package metadata, plans dependencies, checks local files and saves the selection. The Linux baseline passed 103 core tests in Debug and Release. Check the [Actions results](https://github.com/kxiser-him/Kaitamine/actions) for each commit. Signed hardware testing remains open.
 
 An iPhone status screen and local package inspector. This build cannot install packages or apps, determine installed inventory, unlock a device, or validate jailbreak compatibility. The Linux-tested library and Apple-only screens have separate verification status in the [engineering report](Docs/ENGINEERING_0.2.1.md) and [changelog](CHANGELOG.md). See also [scope](Docs/SCOPE.md) and [licenses](Docs/LICENSE_AUDIT.md).
 
@@ -46,3 +54,7 @@ This is a constrained metadata format. The app does not fetch sources, extract a
 - Optional fields include `description` (up to 4,096 UTF-8 bytes, allowing tabs and line breaks), `maintainer`, `downloadSize` and `installedSize` in bytes, and a 64-character hexadecimal `sha256`. Checksum verification needs a supplied digest. A match checks bytes against that index. It cannot establish source authenticity.
 - The importer validates metadata throughout the index. A preview checks the selected roots and reachable dependencies. Unknown index or package fields now fail import. Use the exact field names to avoid losing misspelled constraints. Omit unsupported extension fields. The lower-level resolver keeps its original first-entry behavior for duplicate IDs. App imports and PackagePlan reject duplicate IDs.
 - Saving replaces one snapshot in the app's Application Support directory using atomic file replacement. Reopening validates the stored metadata and rebuilds the plan against current firmware. A rejected plan cannot be executed. An interrupted save leaves the last committed state as the recovery point. There is no package installation transaction to resume.
+
+## Contributing and licensing
+
+Please include reproducible steps, the OS version and redacted diagnostic details when reporting bugs. This independent project has no affiliation with Apple. The source includes a draft MIT license with an unresolved copyright holder. The project owner must finalize attribution and artwork rights before distribution.
