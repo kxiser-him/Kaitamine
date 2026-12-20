@@ -13,20 +13,12 @@ fi
 {
     swift --version
     python3 Scripts/test_simulator.py
+    python3 Scripts/test_report.py
     swift package resolve
     swift build -c release
     for config in debug release; do
         report="$out/$config.xml"
         swift test -c "$config" "${options[@]}" --xunit-output "$report"
-        python3 - "$report" <<'PY'
-import sys
-import xml.etree.ElementTree as ET
-
-cases = ET.parse(sys.argv[1]).findall(".//testcase")
-passed = sum(all(case.find(tag) is None for tag in ("failure", "error", "skipped")) for case in cases)
-print(f"{sys.argv[1]}: {passed} passed out of {len(cases)} XCTest cases")
-if passed < 85:
-    sys.exit("Expected at least the original 85 passing tests.")
-PY
+        python3 Scripts/check_report.py "$report"
     done
 } 2>&1 | tee "$out/core.log"

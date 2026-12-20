@@ -7,6 +7,7 @@ Local package checks now report changed files and reject ambiguous metadata. Sav
 - Reject unknown index and manifest fields, including misspelled constraints. Remove extension fields before importing an older custom index.
 - Share a checked, bounded file reader between imports, checksum checks and saved plans. Reject final-component symlinks, nonregular files and detectable mid-read changes.
 - Serialize snapshot access across store instances, explain denied access and full storage, and exercise real writer termination on Linux.
+- Include the supplied shield as a development icon and check each test name against the 103-case Linux baseline, excluding two Linux-only cases on macOS.
 - Generate the Xcode project, resolve Swift packages and run hosted tests on an eligible Simulator in CI. Keep the unsigned device compile separate.
 
 This is a development candidate. Apple validation and owner approval are outstanding. No package installation, sideloading or jailbreak support is included.

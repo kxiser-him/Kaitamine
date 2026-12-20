@@ -18,3 +18,7 @@ No vendored files identified. Before reuse record path, immutable revision, copy
 ## KaiSideloading 0.2.0
 
 Linux links the system OpenSSL libcrypto through a local module map and a header importing openssl/evp.h. The tested system version is OpenSSL 3.5.7 (Apache-2.0). No OpenSSL source or binary is bundled. Review the [OpenSSL license](https://openssl-library.org/source/license/) for the actual library shipped if distributing Linux binaries. Apple targets use SDK CryptoKit. No third-party package manager implementation was imported.
+
+## Development artwork
+
+The app icon is a Blender reconstruction of the shield supplied by the project owner for KaiSideloading. The 1024 × 1024 PNG is in the iOS asset catalog. No third-party app icons were imported. Confirm redistribution rights before public distribution.

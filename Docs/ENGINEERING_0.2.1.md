@@ -6,7 +6,7 @@
 
 All 42 project files matched the previous 0.2.0 source archive byte for byte. Its SHA-256 is `c725bba0554a6fbfa7cbb22cfa493a870116d127adff3cc5b9b4d5a2ef7b7225`. A fresh baseline build passed 85 XCTest cases. The input had a generated .build directory but no Git history or exclusion rules. The development branch starts with the original source snapshot.
 
-The architecture is unchanged. SwiftPM builds JBCore and its tests with the Linux-only CKaiCrypto system module or Apple CryptoKit. XcodeGen creates the iOS 16 JBApp and JBAppTests targets. Both fixtures, the app entry point and Info.plist exist. The project now explicitly assigns fixture resources and PrivacyInfo.xcprivacy. File timestamp access is declared for app storage and user-selected files. Check the generated privacy report on the Apple toolchain before distribution. A production app icon, publisher identity in LICENSE, signing team and non-example bundle ID are outstanding.
+The architecture is unchanged. SwiftPM builds JBCore and its tests with the Linux-only CKaiCrypto system module or Apple CryptoKit. XcodeGen creates the iOS 16 JBApp and JBAppTests targets. Both fixtures, the app entry point and Info.plist exist. The project now explicitly assigns fixture resources and PrivacyInfo.xcprivacy. File timestamp access is declared for app storage and user-selected files. Check the generated privacy report on the Apple toolchain before distribution. The development asset catalog now includes a 1024 × 1024 shield reconstructed from the owner’s reference. Asset compilation, publisher identity in LICENSE, signing team and non-example bundle ID are outstanding.
 
 ## Fixes
 
@@ -26,16 +26,18 @@ The final executable sources, tests and workflows were checked from a clean Git 
 |---|---|
 | Linux Debug and Release | 103 passed, 0 failed, 0 skipped in each configuration. All 85 original names appear in both XML reports. |
 | Complete concurrency checking with warnings as errors | 103 XCTest cases passed on Linux. SwiftPM warned about disabled per-user caches. |
-| Simulator selection helper | 2 Python tests passed using synthetic tool output. |
+| Simulator selection helper | 2 selection tests and 3 XCTest report checks passed with synthetic input. |
 | Project checks | actionlint 1.7.12 passed, shell syntax passed, YAML, plist, privacy manifest and fixture paths checked. |
 | iOS frontend | Syntax parsing passed for arm64 iOS 16 and its Simulator target. No SDK type checking. |
 | Apple build attempt | Stopped at missing xcodebuild, exit 127. No XcodeGen, Xcode SDK or Simulator available locally. No physical testing. |
-| Publication | Local development branch only at assessment time. The GitHub integration denied repository creation. No remote CI result, tag or release. |
+| Publication | The owner created the private Kaitamine repository. This work targets development/v0.2.1 only. No release is authorized. |
 
 The macOS and hosted suites differ from Linux. FIFO and writer-termination tests are Linux-specific. A simulated build-number check and a hosted layout smoke test require the Apple Simulator.
 
 ## Release gates
 
-1. Obtain write and workflow access to the repository and run Checks on the dedicated development branch. Review the actual generated project, Apple logs, XCTest summaries and result bundles.
+1. Run Checks on the dedicated development branch. Review the actual generated project, Apple logs, XCTest summaries and result bundles.
 2. Run the README sample on Simulator and signed hardware. Verify document-picker permissions, file changes, protected-storage failures, app termination and relaunch. Check iOS 16 separately from the deployment target setting.
 3. Complete distribution metadata, review the privacy manifest with the target SDK and obtain owner approval. The app provides inspection only. Installation, inventory discovery, jailbreak support and device compatibility are unverified or unavailable.
+
+The CI check compares the XCTest report against the recorded method names in `Scripts/core-tests.txt`. Extra tests cannot mask missing baseline cases. Only the two Linux-specific cases are excluded on macOS.
