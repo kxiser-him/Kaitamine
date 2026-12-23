@@ -1,0 +1,65 @@
+name: JBApp
+options:
+  bundleIdPrefix: com.example.jbresearch
+  deploymentTarget:
+    iOS: "16.0"
+
+packages:
+  JBCore:
+    path: .
+
+targets:
+  JBApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Sources/JBApp
+        excludes:
+          - Info.plist
+          - PrivacyInfo.xcprivacy
+      - path: Sources/JBApp/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: JBCore
+        product: JBCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.jbresearch.app
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1" # iPhone only; this project targets iPhone 12 Pro Max specifically
+        INFOPLIST_FILE: Sources/JBApp/Info.plist
+        MARKETING_VERSION: "0.2.1"
+        CURRENT_PROJECT_VERSION: "3"
+
+  JBAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Tests/JBCoreTests
+        excludes: [Fixtures]
+      - path: Tests/JBCoreTests/Fixtures
+        buildPhase: resources
+      - path: Tests/JBAppTests
+    dependencies:
+      - package: JBCore
+        product: JBCore
+      - target: JBApp
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  JBApp:
+    build:
+      targets:
+        JBApp: all
+        JBAppTests: [test]
+    test:
+      targets:
+        - JBAppTests
+    run:
+      config: Debug

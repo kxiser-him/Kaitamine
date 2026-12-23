@@ -1,0 +1,35 @@
+{
+  "label": "KaiSideloading sample",
+  "sourceURL": "https://example.org/metadata",
+  "packages": [
+    {
+      "identifier": "sample.reader",
+      "name": "Sample Reader",
+      "version": "2.0",
+      "architecture": "iphoneos-arm64",
+      "minimumIOS": "16.0",
+      "description": "Metadata example only. Check Example.txt to try the file verification workflow.",
+      "depends": ["sample.text"],
+      "requirements": { "sample.text": ">=1.2" },
+      "conflicts": [],
+      "downloadSize": 3,
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "identifier": "sample.text",
+      "name": "Sample Text",
+      "version": "1.10",
+      "architecture": "all",
+      "depends": [],
+      "conflicts": []
+    },
+    {
+      "identifier": "sample.legacy",
+      "name": "Legacy Reader",
+      "version": "1.0",
+      "architecture": "all",
+      "depends": [],
+      "conflicts": ["sample.reader"]
+    }
+  ]
+}

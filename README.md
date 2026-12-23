@@ -1,106 +1,60 @@
 # Kaitamine
-An experimental iOS package inspection and diagnostics project built with Swift, focused on package validation, device identification, firmware detection, and system reliability. 27.0 -> 27.3
-
-An experimental iOS package inspection and diagnostics project.
 
 Kaitamine is an independent iOS engineering project focused on package inspection, validation, device identification, firmware detection, storage reliability, and diagnostic tooling.
 
-Built with Swift, Kaitamine aims to make complex iOS package information easier to inspect, understand, and manage.
+## KaiSideloading · 0.2.1 development · build 3
 
-Development status: Experimental — v0.2.1 codebase
-Current focus: Core reliability, package validation, diagnostics, and Apple platform build integration.
+This branch brings the KaiSideloading Swift project into the Kaitamine repository. The app keeps its original display name. Its research target is the iPhone 12 Pro Max on iOS 27.0–27.3. This range has no verified device support. The deployment floor of iOS 16 is a build setting.
 
-⸻
+The app reads device and firmware details, validates package metadata, plans dependencies, checks local files and saves the selection. The Linux baseline passed 103 core tests in Debug and Release. Check the [Actions results](https://github.com/kxiser-him/Kaitamine/actions) for each commit. Signed hardware testing remains open.
 
-Features
+An iPhone status screen and local package inspector. This build cannot install packages or apps, determine installed inventory, unlock a device, or validate jailbreak compatibility. The Linux-tested library and Apple-only screens have separate verification status in the [engineering report](Docs/ENGINEERING_0.2.1.md) and [changelog](CHANGELOG.md). See also [scope](Docs/SCOPE.md) and [licenses](Docs/LICENSE_AUDIT.md).
 
-* Package inspection — Inspect package metadata and validate package structures.
-* Metadata validation — Detect malformed or incomplete package information.
-* Checksum verification — Verify package integrity.
-* Device identification — Identify supported device information.
-* Firmware detection — Parse and inspect firmware information.
-* Dependency planning — Analyze package dependency requirements.
-* Storage reliability — Improved recovery and protection against interrupted writes.
-* Diagnostics — Provide structured diagnostic information.
-* Privacy-conscious development — Includes an Apple privacy manifest.
+## Run the checks
 
-Engineering
+Keep the JBApp scheme and JBCore library at the repository root. Swift tools 5.9 or newer and Python 3 are required. The Linux build used Debian 13, Swift 6.1.2, pkg-config and libssl-dev. Apple builds use CryptoKit. No external Swift packages are needed.
 
-Kaitamine is developed primarily using Swift.
+```sh
+# Debian or Ubuntu prerequisites, after installing Swift
+sudo apt-get install -y python3 pkg-config libssl-dev
+bash Scripts/check-core.sh
+```
 
-The project emphasizes:
+For Apple builds use a Mac with Xcode 15 or newer, its command-line tools selected, Python 3 and an available iPhone Simulator running iOS 16 or later. Install XcodeGen with Homebrew if missing. Run these commands from the repository root.
 
-* Reliable file operations.
-* Defensive package validation.
-* Concurrency safety.
-* Maintainable architecture.
-* Automated regression testing.
-* Reproducible build checks.
+```sh
+brew install xcodegen
+bash Scripts/check-core.sh
+bash Scripts/check-apple.sh
+```
 
-Test Results
+The core script resolves dependencies, compiles Release and runs Debug and Release XCTest with XML reports. The Apple script generates JBApp.xcodeproj, resolves the local library and selects the newest eligible iPhone Simulator. It builds for testing, runs the hosted tests without rebuilding, then compiles unsigned against the iPhone SDK. A failed command stops that script. Edit project.yml for lasting Xcode project changes.
 
-Latest locally reported validation for v0.2.1:
+The Checks workflow runs on pushes, pull requests and manual dispatch. It uses ubuntu-24.04 and macos-15. Find the per-run logs, XML and any Xcode result bundles in the Actions run artifacts, retained for 14 days. Local commands write to ignored artifacts/ subdirectories. Runner images, Xcode and Homebrew can change. Use the recorded versions when reproducing a failure. The Actions dependencies are pinned to commits.
 
-Validation	Result
-Core unit tests	103 passing
-Debug compilation	Passed
-Release compilation	Passed
-Strict concurrency checks	Passed
-Storage recovery tests	Passed on Linux
-Swift syntax validation	Passed
-Xcode compilation	Not yet verified
-Physical device testing	Not yet verified
+To exercise a real device, set a unique development bundle identifier and signing team in Xcode. Check the deployment floor and intended OS separately. Successful compilation alone cannot establish runtime compatibility.
 
-These results are from local development. GitHub Actions execution and Apple platform validation are still pending.
+## Try the sample after the Apple build
 
-Roadmap
+Copy [ExampleIndex.json](Tests/JBCoreTests/Fixtures/ExampleIndex.json) and [Example.txt](Tests/JBCoreTests/Fixtures/Example.txt) unchanged into Files. They are fixtures, with no executable content.
 
-* [x]	Core architecture
-* [x]	Package metadata validation
-* [x]	Device and firmware identification
-* [x]	Dependency planning
-* [x]	Storage recovery improvements
-* [x]	Automated core regression tests
-* [ ]	GitHub Actions integration verification
-* [ ]	Xcode build verification
-* [ ]	iOS Simulator testing
-* [ ]	Physical device testing
-* [ ]	Further package inspection capabilities
+1. Open Packages, choose Open JSON index and select ExampleIndex.json.
+2. Select the circle beside Sample Reader. Preview the plan and review the order. Sample Text 1.10 should precede Sample Reader 2.0.
+3. Tap Sample Reader, choose Check local file, and select Example.txt. Its three bytes match the sample checksum. Changing one byte should fail verification.
+4. Save the plan. Reopen Packages and review the saved selection. A saved plan retains selected metadata only. Verification results are session observations and do not survive reopening.
+5. Select Legacy Reader together with Sample Reader and preview again. Expect a conflict error and the previous saved plan to remain available.
 
-Project Status
+## Local JSON profile
 
-Kaitamine is under active development.
+This is a constrained metadata format. The app does not fetch sources, extract archives or parse APT repositories.
 
-It is currently an inspection and diagnostics application, not a functioning jailbreak.
+- Required top-level fields are `label`, `sourceURL` (HTTPS with no credentials, query or fragment) and `packages`. Use public metadata without secrets. The file limit is 1 MiB with up to 2,048 packages.
+- Each package needs `identifier`, `name`, `version`, `architecture`, `depends` and `conflicts`. Use empty arrays for no links. IDs are case sensitive ASCII, start with an alphanumeric character and may also contain dots, plus and minus signs. One version per ID, up to 256 links per item and 128 packages per dependency chain. Planning accepts `iphoneos-arm64` or `all`.
+- Versions use one to three unsigned decimal components. Missing components compare as zero. Optional `requirements` maps a declared dependency to one numeric comparison such as `>=1.2`. Operators are `=`, `>`, `>=`, `<` and `<=`. No whitespace, ranges, pre-release suffixes or Debian ordering. Optional `minimumIOS` accepts major.minor or major.minor.patch.
+- Optional fields include `description` (up to 4,096 UTF-8 bytes, allowing tabs and line breaks), `maintainer`, `downloadSize` and `installedSize` in bytes, and a 64-character hexadecimal `sha256`. Checksum verification needs a supplied digest. A match checks bytes against that index. It cannot establish source authenticity.
+- The importer validates metadata throughout the index. A preview checks the selected roots and reachable dependencies. Unknown index or package fields now fail import. Use the exact field names to avoid losing misspelled constraints. Omit unsupported extension fields. The lower-level resolver keeps its original first-entry behavior for duplicate IDs. App imports and PackagePlan reject duplicate IDs.
+- Saving replaces one snapshot in the app's Application Support directory using atomic file replacement. Reopening validates the stored metadata and rebuilds the plan against current firmware. A rejected plan cannot be executed. An interrupted save leaves the last committed state as the recovery point. There is no package installation transaction to resume.
 
-The following capabilities are not currently available:
+## Contributing and licensing
 
-* Jailbreak installation
-* Root access
-* Tweak injection
-* System modification
-
-Future development will depend on technical feasibility, compatibility, and testing.
-
-Contributing
-
-Contributions, technical discussions, bug reports, and constructive feedback are welcome.
-
-Please provide reproducible steps when reporting bugs and include relevant diagnostic information.
-
-Disclaimer
-
-Kaitamine is an independent experimental software project.
-
-It is not affiliated with, endorsed by, or associated with Apple Inc.
-
-Use experimental builds at your own discretion.
-
-License
-
-License information will be added once the project’s licensing terms are finalized.
-
-⸻
-
-Kaitamine
-Independent iOS engineering.
+Please include reproducible steps, the OS version and redacted diagnostic details when reporting bugs. This independent project has no affiliation with Apple. The source includes a draft MIT license with an unresolved copyright holder. The project owner must finalize attribution and artwork rights before distribution.
