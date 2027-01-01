@@ -9,6 +9,20 @@ public actor PackageInspector {
         try read(url) { try LocalRepository(file: $0).load() }
     }
 
+    /// Reuse the same security scope and provider coordination as package imports.
+    public func inspectIPA(_ url: URL) throws -> IPAInspection {
+        guard url.pathExtension.lowercased() == "ipa" else { throw IPAError.wrongFileType }
+        return try read(url) { local in
+            do {
+                return try LocalFileReader.withFile(local) { fd, size in
+                    try IPAInspection(archive: IPAArchive(descriptor: fd, size: size))
+                }
+            } catch is CocoaError {
+                throw IPAError.unreadable
+            }
+        }
+    }
+
     public func verify(_ url: URL, for item: PackageManifest) throws {
         try read(url) { try PackageIntegrity.verify(file: $0, for: item) }
     }

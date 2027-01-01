@@ -22,11 +22,33 @@ enum LocalFileReader {
 
     static func stream(_ file: URL, checkSize: (Int64) throws -> Void = { _ in },
                        consume: (UnsafeRawBufferPointer) throws -> Void) throws {
+        try withFile(file) { fd, size in
+            var remaining = size
+            try checkSize(remaining)
+            var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+            while true {
+                try Task.checkCancellation()
+                let count = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+                if count < 0 && errno == EINTR { continue }
+                guard count >= 0 else { throw CocoaError(.fileReadUnknown) }
+                if count == 0 { break }
+                guard count <= remaining else { throw Failure.changed }
+                remaining -= Int64(count)
+                try buffer.withUnsafeBytes { try consume(UnsafeRawBufferPointer(rebasing: $0.prefix(count))) }
+            }
+            try Task.checkCancellation()
+            guard remaining == 0 else { throw Failure.changed }
+        }
+    }
+
+    /// The borrowed descriptor is valid only during the synchronous operation.
+    /// Both sequential and random-access readers verify the file before returning.
+    static func withFile<T>(_ file: URL, operation: (Int32, Int64) throws -> T) throws -> T {
         try Task.checkCancellation()
         guard file.isFileURL, ["", "localhost"].contains(file.host?.lowercased() ?? ""),
               !file.path.utf8.contains(0) else { throw Failure.notRegular }
 
-        try file.withUnsafeFileSystemRepresentation { path in
+        return try file.withUnsafeFileSystemRepresentation { path in
             guard let path else { throw Failure.notRegular }
             // Validate and read the same open descriptor. Never wait for a FIFO writer.
             let fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW | O_NOCTTY)
@@ -44,26 +66,15 @@ enum LocalFileReader {
             guard initial.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG), initial.st_size >= 0 else {
                 throw Failure.notRegular
             }
-            var remaining = Int64(initial.st_size)
-            try checkSize(remaining)
-            var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-            while true {
-                try Task.checkCancellation()
-                let count = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
-                if count < 0 && errno == EINTR { continue }
-                guard count >= 0 else { throw CocoaError(.fileReadUnknown) }
-                if count == 0 { break }
-                guard count <= remaining else { throw Failure.changed }
-                remaining -= Int64(count)
-                try buffer.withUnsafeBytes { try consume(UnsafeRawBufferPointer(rebasing: $0.prefix(count))) }
-            }
+            let result = try operation(fd, Int64(initial.st_size))
             try Task.checkCancellation()
             // A rename can replace the selected path while leaving the open file intact.
             // This last lookup only checks identity and metadata. It never supplies bytes.
             var final = stat()
-            guard remaining == 0, lstat(path, &final) == 0, unchanged(initial, final) else {
+            guard lstat(path, &final) == 0, unchanged(initial, final) else {
                 throw Failure.changed
             }
+            return result
         }
     }
 

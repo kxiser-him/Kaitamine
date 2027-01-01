@@ -53,6 +53,20 @@ public enum PackageIntegrity {
     }
 
     private static func checksum(file: URL, expectedSize: Int?) throws -> String {
+        try digest { update in
+            try LocalFileReader.stream(file, checkSize: { size in
+                if let expectedSize, size != expectedSize {
+                    throw PackageIntegrityError.sizeMismatch(expected: expectedSize, actual: size)
+                }
+            }, consume: update)
+        }
+    }
+
+    static func sha256(_ data: Data) throws -> String {
+        try digest { update in try data.withUnsafeBytes(update) }
+    }
+
+    private static func digest(_ supply: ((UnsafeRawBufferPointer) throws -> Void) throws -> Void) throws -> String {
         #if os(Linux)
         guard let context = EVP_MD_CTX_new() else { throw PackageIntegrityError.hashingUnavailable }
         defer { EVP_MD_CTX_free(context) }
@@ -63,11 +77,7 @@ public enum PackageIntegrity {
         var hasher = SHA256()
         #endif
 
-        try LocalFileReader.stream(file, checkSize: { size in
-            if let expectedSize, size != expectedSize {
-                throw PackageIntegrityError.sizeMismatch(expected: expectedSize, actual: size)
-            }
-        }) { chunk in
+        try supply { chunk in
             #if os(Linux)
             guard EVP_DigestUpdate(context, chunk.baseAddress, chunk.count) == 1 else {
                 throw PackageIntegrityError.hashingUnavailable

@@ -23,7 +23,7 @@ if __name__ == "__main__":
     if sys.platform != "linux":
         required.remove("PackageIntegrityTests/testNamedPipeRejectedWithoutAWriter")
         required.remove("PlanStoreTests/testProcessExitDuringAtomicWrite")
-    if len(required) < 101:
+    if len(required) < 127:
         sys.exit("Incomplete test baseline")
     report = sys.argv[1]
     print(f"{report}: {verify(ET.parse(report).getroot(), required)} distinct XCTest cases passed")

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 · build 4 · Unreleased
+
+- Inspect a local IPA for app identity, version, minimum iOS, a declared PNG and optional profile metadata.
+- Save, replace or remove summaries in a bounded local library. Share test notes through the system share sheet.
+- Add 26 core tests, an Apple icon layout test and a reproducible sample archive. Package an unsigned arm64 build after Simulator checks.
+- Actual phone testing requires Apple signing. App installation and signature verification are unavailable.
+
 ## 0.2.1 · build 3 · Unreleased
 
 Local package checks now report changed files and reject ambiguous metadata. Saved plans are protected during overlapping app operations. CI now records separate build and test evidence for Linux, macOS and an iPhone Simulator.

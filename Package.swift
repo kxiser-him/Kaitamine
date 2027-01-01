@@ -17,8 +17,15 @@ let package = Package(
             providers: [.apt(["libssl-dev"])]
         ),
         .target(
+            name: "CKaiZIP",
+            linkerSettings: [.linkedLibrary("z")]
+        ),
+        .target(
             name: "JBCore",
-            dependencies: [.target(name: "CKaiCrypto", condition: .when(platforms: [.linux]))],
+            dependencies: [
+                "CKaiZIP",
+                .target(name: "CKaiCrypto", condition: .when(platforms: [.linux]))
+            ],
             path: "Sources/JBCore"
         ),
         .testTarget(

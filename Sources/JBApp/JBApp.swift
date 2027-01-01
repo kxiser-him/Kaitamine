@@ -22,14 +22,21 @@ struct StatusView: View {
                     let result = snapshot.compatibility
                     let device = result.device
                     Section {
-                        Label("Unlock unavailable", systemImage: "lock.fill").font(.headline)
-                        Text("Review your device and inspect local packages. Installation is unavailable.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                        NavigationLink {
+                            IPABrowser()
+                        } label: {
+                            Label("IPA inspector", systemImage: "doc.text.magnifyingglass")
+                        }
                         NavigationLink {
                             PackageBrowser(firmware: result.firmware)
                         } label: {
                             Label("Packages", systemImage: "shippingbox")
                         }
+                    }
+                    Section {
+                        Label("Inspection only", systemImage: "lock.fill").font(.headline)
+                        Text("Signing, installation and device unlock are unavailable.")
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
                     Section("Device") {
                         if !device.hasIPhoneIdentifier {
@@ -88,8 +95,17 @@ struct StatusView: View {
             .task { if history.entries.isEmpty { refresh() } }
             .refreshable { await refresh() }
             .toolbar {
-                Button(action: refresh) {
-                    Label("Refresh diagnostics", systemImage: "arrow.clockwise")
+                ToolbarItem(placement: .navigationBarLeading) {
+                    NavigationLink {
+                        BuildFeedback()
+                    } label: {
+                        Label("Test feedback", systemImage: "bubble.left")
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(action: refresh) {
+                        Label("Refresh diagnostics", systemImage: "arrow.clockwise")
+                    }
                 }
             }
         }

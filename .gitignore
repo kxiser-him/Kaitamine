@@ -13,6 +13,7 @@ xcuserdata/
 *.xcarchive/
 *.dSYM/
 *.ipa
+!Tests/JBCoreTests/Fixtures/Example.ipa
 *.p12
 *.mobileprovision
 *.log

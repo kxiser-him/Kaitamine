@@ -2,21 +2,21 @@
 
 Kaitamine is an independent iOS engineering project focused on package inspection, validation, device identification, firmware detection, storage reliability, and diagnostic tooling.
 
-## KaiSideloading · 0.2.1 development · build 3
+## KaiSideloading · 0.3.0 development · build 4
 
 This branch brings the KaiSideloading Swift project into the Kaitamine repository. The app keeps its original display name. Its research target is the iPhone 12 Pro Max on iOS 27.0–27.3. This range has no verified device support. The deployment floor of iOS 16 is a build setting.
 
-The app reads device and firmware details, validates package metadata, plans dependencies, checks local files and saves the selection. The Linux baseline passed 103 core tests in Debug and Release. Check the [Actions results](https://github.com/kxiser-him/Kaitamine/actions) for each commit. Signed hardware testing remains open.
+The app reads device and firmware details, validates package metadata, plans dependencies, checks local files and saves the selection. The Linux baseline covers 129 core tests. The IPA inspector reads app details and embedded profile claims locally. Only an explicit save adds a summary to your library. Check the [Actions results](https://github.com/kxiser-him/Kaitamine/actions) for each commit. Signed hardware testing remains open.
 
-An iPhone status screen and local package inspector. This build cannot install packages or apps, determine installed inventory, unlock a device, or validate jailbreak compatibility. The Linux-tested library and Apple-only screens have separate verification status in the [engineering report](Docs/ENGINEERING_0.2.1.md) and [changelog](CHANGELOG.md). See also [scope](Docs/SCOPE.md) and [licenses](Docs/LICENSE_AUDIT.md).
+This build cannot install packages or apps, determine installed inventory, unlock a device, or validate jailbreak compatibility. The Linux-tested library and Apple-only screens have separate verification status in the [engineering report](Docs/ENGINEERING_0.3.0.md) and [changelog](CHANGELOG.md). See also [scope](Docs/SCOPE.md) and [licenses](Docs/LICENSE_AUDIT.md).
 
 ## Run the checks
 
-Keep the JBApp scheme and JBCore library at the repository root. Swift tools 5.9 or newer and Python 3 are required. The Linux build used Debian 13, Swift 6.1.2, pkg-config and libssl-dev. Apple builds use CryptoKit. No external Swift packages are needed.
+Keep the JBApp scheme and JBCore library at the repository root. Swift tools 5.9 or newer and Python 3 are required. The Linux build used Debian 13, Swift 6.1.2, pkg-config, zlib1g-dev and libssl-dev. Apple builds use CryptoKit, Security and the system zlib. No external Swift packages are needed.
 
 ```sh
 # Debian or Ubuntu prerequisites, after installing Swift
-sudo apt-get install -y python3 pkg-config libssl-dev
+sudo apt-get install -y python3 pkg-config libssl-dev zlib1g-dev
 bash Scripts/check-core.sh
 ```
 
@@ -28,13 +28,20 @@ bash Scripts/check-core.sh
 bash Scripts/check-apple.sh
 ```
 
-The core script resolves dependencies, compiles Release and runs Debug and Release XCTest with XML reports. The Apple script generates JBApp.xcodeproj, resolves the local library and selects the newest eligible iPhone Simulator. It builds for testing, runs the hosted tests without rebuilding, then compiles unsigned against the iPhone SDK. A failed command stops that script. Edit project.yml for lasting Xcode project changes.
+The core script resolves dependencies, compiles Release and runs Debug and Release XCTest with XML reports. The Apple script generates JBApp.xcodeproj, resolves the local library and selects the newest eligible iPhone Simulator. It builds for testing, runs the hosted tests without rebuilding, then compiles unsigned against the iPhone SDK. It verifies the target and arm64 architecture before packaging a development IPA and SHA-256 digest in the Apple artifacts. This unsigned file cannot be installed directly. A failed command stops that script. Edit project.yml for lasting Xcode project changes.
 
 The Checks workflow runs on pushes, pull requests and manual dispatch. It uses ubuntu-24.04 and macos-15. Find the per-run logs, XML and any Xcode result bundles in the Actions run artifacts, retained for 14 days. Local commands write to ignored artifacts/ subdirectories. Runner images, Xcode and Homebrew can change. Use the recorded versions when reproducing a failure. The Actions dependencies are pinned to commits.
 
 To exercise a real device, set a unique development bundle identifier and signing team in Xcode. Check the deployment floor and intended OS separately. Successful compilation alone cannot establish runtime compatibility.
 
-## Try the sample after the Apple build
+## Try the IPA inspector
+
+1. Build on a Mac using the Apple steps above. For a physical phone, open JBApp.xcodeproj, select the JBApp target, set a unique bundle ID and your development team under Signing & Capabilities, and enable automatic signing. Pair your iPhone with Xcode, enable Developer Mode if prompted, select the phone and choose Product → Run. Keep signing credentials in Xcode.
+2. Save [Example.ipa](Tests/JBCoreTests/Fixtures/Example.ipa) to Files. This small, non-installable sample contains a plist and a PNG only. Generate it again with `python3 Scripts/make-sample-ipa.py`.
+3. Choose IPA inspector → Open IPA. Expect Sample Reader 2.0, build 7, minimum iOS 16.0, a blue icon and no embedded profile. Save the summary and reopen the app. Check the library, then swipe to remove it. Confirm the original file is still in Files.
+4. Use the speech bubble on the status screen to share feedback. Include the step, expected result and actual behavior. Omit identifiers, credentials and private app metadata.
+
+## Try the package sample after the Apple build
 
 Copy [ExampleIndex.json](Tests/JBCoreTests/Fixtures/ExampleIndex.json) and [Example.txt](Tests/JBCoreTests/Fixtures/Example.txt) unchanged into Files. They are fixtures, with no executable content.
 
